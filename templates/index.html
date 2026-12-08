@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <title>事業所データ閲覧</title>
+    <style>
+        body {
+            font-family: sans-serif;
+            max-width: 1050px;
+            margin: 20px auto;
+            padding: 0 15px;
+        }
+
+        .search-box {
+            background: #f4f4f4;
+            padding: 15px;
+            border-radius: 5px;
+            margin-bottom: 20px;
+            display: flex;
+            gap: 15px;
+            align-items: flex-end;
+            flex-wrap: wrap;
+        }
+
+        .form-group {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .form-group label {
+            font-size: 13px;
+            font-weight: bold;
+            color: #333;
+        }
+
+        .nav-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 15px;
+            background: #fafafa;
+            padding: 10px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th,
+        td {
+            border: 1px solid #ccc;
+            padding: 8px;
+            text-align: left;
+            font-size: 14px;
+        }
+
+        th {
+            background: #eef;
+        }
+
+        .detail-table th {
+            width: 30%;
+        }
+
+        .list-table tr:hover {
+            background-color: #f0f8ff;
+        }
+
+        .btn {
+            padding: 6px 14px;
+            text-decoration: none;
+            background: #007bff;
+            color: white;
+            border-radius: 4px;
+            font-size: 13px;
+            display: inline-block;
+        }
+
+        .btn-sub {
+            background: #6c757d;
+        }
+
+        .btn-sm {
+            padding: 4px 10px;
+            font-size: 12px;
+        }
+
+        .btn.disabled {
+            background: #ccc;
+            pointer-events: none;
+        }
+
+        select,
+        input[type="text"] {
+            padding: 6px;
+            font-size: 14px;
+            border: 1px solid #bbb;
+            border-radius: 3px;
+        }
+
+        button {
+            padding: 7px 18px;
+            font-size: 14px;
+            background: #28a745;
+            color: white;
+            border: none;
+            border-radius: 3px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #218838;
+        }
+    </style>
+</head>
+
+<body>
+    <h2>福祉事業所データ検索・閲覧</h2>
+
+    <!-- 絞り込みフォーム -->
+    <form method="get" class="search-box">
+        <input type="hidden" name="mode" value="list">
+        <div class="form-group">
+            <label>事業所住所（市区町村）</label>
+            <input type="text" name="city" value="{{ city }}" placeholder="例: 北九州市">
+        </div>
+        <div class="form-group">
+            <label>法人名（かな）</label>
+            <input type="text" name="corp_kana" value="{{ corp_kana }}" placeholder="例: けあらいふ">
+        </div>
+        <div class="form-group">
+            <label>事業所名（かな）</label>
+            <input type="text" name="kana" value="{{ kana }}" placeholder="例: ふぃーるど">
+        </div>
+        <div class="form-group">
+            <label>サービス種別</label>
+            <select name="service">
+                <option value="" {% if service=="" %}selected{% endif %}>全部</option>
+                {% for s in service_list %}
+                <option value="{{ s.service_type }}" {% if s.service_type==service %}selected{% endif %}>
+                    {{ s.type_no }}: {{ s.service_type }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div>
+            <button type="button" onclick="history.back();">戻る</button>
+            <button type="submit">検索</button>
+            <a href="/" style="margin-left: 8px; font-size: 14px;">リセット</a>
+        </div>
+    </form>
+
+    {% if total == 0 %}
+    <p>該当するデータがありません。</p>
+
+    {% elif mode == 'detail' and record %}
+    <!-- 詳細表示モード（1レコード1ページ） -->
+    {% set list_page = ((page - 1) // per_page) + 1 %}
+    <div class="nav-bar">
+        <div>
+            <a class="btn {% if page <= 1 %}disabled{% endif %}"
+                href="?mode=detail&city={{ city }}&corp_kana={{ corp_kana }}&kana={{ kana }}&service={{ service }}&page={{ page - 1 }}">◀
+                前のレコード</a>
+            <a class="btn {% if page >= total %}disabled{% endif %}"
+                href="?mode=detail&city={{ city }}&corp_kana={{ corp_kana }}&kana={{ kana }}&service={{ service }}&page={{ page + 1 }}">次のレコード
+                ▶</a>
+        </div>
+        <span><strong>{{ page }}</strong> / {{ total }} 件目</span>
+        <a class="btn btn-sub"
+            href="?mode=list&city={{ city }}&corp_kana={{ corp_kana }}&kana={{ kana }}&service={{ service }}&list_page={{ list_page }}">▲
+            一覧に戻る</a>
+    </div>
+
+    <table class="detail-table">
+        {% for key, val in record.items() %}
+        <tr>
+            <th>{{ labels.get(key, key) }}</th>
+            <td>
+                {{ val if val is not none else '' }}
+                {% if key == 'lng' and record.lat and record.lng %}
+                <!-- 1. 確実に座標へピンを立てるリンク -->
+                &nbsp;<a href="{{ 'https://' ~ 'google.com' ~ '/maps/place/' ~ record.lat ~ ',' ~ record.lng }}"
+                    target="_blank">[地図(座標)で開く]</a>
+
+                <!-- 2. 施設名＋住所でGoogleマップ内検索するリンク -->
+                {% set name_addr = ((record.office_city or '') ~ (record.office_addr or '') ~ ' ' ~ (record.office_name
+                or '')) | urlencode %}
+                &nbsp;<a href="{{ 'https://' ~ 'google.com' ~ '/maps/search/' ~ name_addr }}"
+                    target="_blank">[施設名で検索]</a>
+                {% endif %}
+                {% if key in ['corp_url', 'office_url'] and val %}
+                &nbsp;<a href="{{ val }}" target="_blank">[リンクを開く]</a>
+                {% endif %}
+            </td>
+        </tr>
+        {% endfor %}
+    </table>
+
+    {% else %}
+    <!-- 一覧表示モード -->
+    <div class="nav-bar">
+        <a class="btn {% if list_page <= 1 %}disabled{% endif %}"
+            href="?mode=list&city={{ city }}&corp_kana={{ corp_kana }}&kana={{ kana }}&service={{ service }}&list_page={{ list_page - 1 }}">◀
+            前の{{ per_page }}件</a>
+        <span>全 <strong>{{ total }}</strong> 件中（{{ start_idx }} 〜 {{ end_idx }} 件目を表示）</span>
+        <a class="btn {% if list_page >= max_list_page %}disabled{% endif %}"
+            href="?mode=list&city={{ city }}&corp_kana={{ corp_kana }}&kana={{ kana }}&service={{ service }}&list_page={{ list_page + 1 }}">次の{{
+            per_page }}件 ▶</a>
+    </div>
+
+    <table class="list-table">
+        <thead>
+            <tr>
+                <th style="width: 50px;">#</th>
+                <th>サービス種別</th>
+                <th>事業所の名称</th>
+                <th>法人の名称</th>
+                <th>事業所住所（市区町村）</th>
+                <th style="width: 70px;">操作</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for row in records %}
+            {% set item_index = start_idx + loop.index0 %}
+            <tr>
+                <td>{{ item_index }}</td>
+                <td>{{ row.service_type or '' }}</td>
+                <td>
+                    <a
+                        href="?mode=detail&city={{ city }}&corp_kana={{ corp_kana }}&kana={{ kana }}&service={{ service }}&page={{ item_index }}">
+                        {{ row.office_name or '(名称なし)' }}
+                    </a>
+                </td>
+                <td>{{ row.corp_name or '' }}</td>
+                <td>{{ row.office_city or '' }}</td>
+                <td>
+                    <a class="btn btn-sm"
+                        href="?mode=detail&city={{ city }}&corp_kana={{ corp_kana }}&kana={{ kana }}&service={{ service }}&page={{ item_index }}">詳細</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+    {% endif %}
+</body>
+
+</html>
